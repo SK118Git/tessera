@@ -1,7 +1,7 @@
 use smithay::{
     backend::input::{
 	AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-	KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent
+	KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, TouchEvent
     }, 
     input::{ 
 	keyboard::FilterResult, 
@@ -89,8 +89,55 @@ impl Tessera {
 		pointer.frame(self);
 	    }
 	    InputEvent::PointerAxis { event, .. } => {
+		let source = event.source();
+		let horizontal_amount = event 
+		    .amount(Axis::Horizontal)
+		    .unwrap_or_else(|| event.amount_v120(Axis::Horizontal).unwrap_or(0.0) * 15.0 /  120.0);
+		let vertical_amount = event 
+		    .amount(Axis::Vertical)
+		    .unwrap_or_else(|| event.amount_v120(Axis::Vertical).unwrap_or(0.0) * 15.0 /  120.0);
+		let horizontal_amount_discrete = event.amount_v120(Axis::Horizontal);
+		let vertical_amount_discrete = event.amount_v120(Axis::Vertical);
+
+		let mut frame = AxisFrame::new(event.time()).source(source);
+		if horizontal_amount != 0.0 {
+		    frame = frame.value(Axis::Horizontal, horizontal_amount);
+		    if let Some(discrete) = horizontal_amount_discrete {
+			frame = frame.v120(Axis::Horizontal, discrete as i32)
+		    }
+		}
+		if vertical_amount != 0.0 {
+		    frame = frame.value(Axis::Vertical, vertical_amount);
+		    if let Some(discrete) = vertical_amount_discrete {
+			frame = frame.v120(Axis::Vertical, discrete as i32)
+		    }
+		}
+		
+		if source == AxisSource::Finger {
+		    if event.amount(Axis::Horizontal) == Some(0.0) {
+			frame = frame.stop(Axis::Horizontal);
+		    }
+		     if event.amount(Axis::Vertical) == Some(0.0) {
+			frame = frame.stop(Axis::Vertical);
+		    }
+
+		}
+		let pointer = self.seat.get_pointer().unwrap();
+		pointer.axis(self, frame);
+		pointer.frame(self);
 
 	    }
+	    InputEvent::TouchDown { event, .. } => {
+		tracing::info!(slot = ?event.slot(), x = event.x(), y = event.y(), "touch down");
+	    }
+	    InputEvent::TouchMotion { event, .. } => {
+		tracing::debug!(slot = ?event.slot(), x = event.x(), y = event.y(), "touch motion");
+	    }
+	    InputEvent::TouchUp { event, .. } => {
+		tracing::info!(slot = ?event.slot(), "touch up");
+	    }
+	    InputEvent::TouchFrame { .. } => {}
+	    InputEvent::TouchCancel { .. } => tracing::info!("touch cancel"),
 	    _ => {}
 	
 	}
