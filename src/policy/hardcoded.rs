@@ -26,11 +26,13 @@
 use super::{Command, Event, Policy, WindowId};
 use crate::params::Params;
 use smithay::utils::{Logical, Rectangle};
+use smithay::input::keyboard::Keysym;
 
 #[derive(Default)]
 pub struct HardcodedPolicy {
     order: Vec<WindowId>,
     area: Rectangle<i32, Logical>,
+    focused: Option<WindowId>,
 }
 
 impl Policy for HardcodedPolicy {
@@ -44,11 +46,23 @@ impl Policy for HardcodedPolicy {
 	    }
 	    Event::WindowClosed { id } =>{
 		self.order.retain(|w| w!=id);
-		self.layout(p)
+		let mut cmds = self.layout(p);
+		if self.focused == Some(*id) {
+		    self.focused = self.order.first().copied();
+		    if let Some(f) = self.focused {cmds.push(Command::Focus { id: f });}
+		}
+		cmds
 	    }
 	    Event::OutputResized { area } => {
 		self.area = *area;
 		self.layout(p)
+	    }
+	    Event::Key { keysym } => match *keysym {
+		Keysym::t => vec![Command::Spawn {cmd: "kitty".into()}],
+		Keysym::q => self.focused.map(|id| vec![Command::Close {id}]).unwrap_or_default(),
+		Keysym::j => self.cycle(1),
+		Keysym::k => self.cycle(-1),
+		_ => vec![]
 	    }
 	}
     }
@@ -78,5 +92,17 @@ impl HardcodedPolicy {
 	    cmds.push(Command::SetGeometry { id: *id, geo: Rectangle::new((stack_x, sy).into(), (stack_w, stack_h).into()) });
 	}
 	cmds
+    }
+    
+    fn cycle(&mut self, dir: i32) -> Vec<Command> {
+	let n = self.order.len() as i32;
+	if n == 0 {return vec![];}
+	let cur = self.focused
+	    .and_then(|f| self.order.iter().position(|w| *w == f))
+	    .unwrap_or(0) as i32;
+	let next = self.order[(cur+dir).rem_euclid(n) as usize];
+	self.focused = Some(next);
+	vec![Command::Focus {id: next}]
+	
     }
 }

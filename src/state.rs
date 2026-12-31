@@ -189,6 +189,16 @@ impl Tessera {
 		    let keyboard = self.seat.get_keyboard().unwrap();
 		    keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
 		}
+		Command::Spawn { cmd } => {
+		    if let Err(e) = std::process::Command::new(&cmd).spawn() {
+			tracing::warn!(?e, cmd, "spawn failed");
+		    }
+		}
+		Command::Close { id } => {
+		    if let Some(w) = self.windows.get(&id) {
+			w.toplevel().unwrap().send_close();
+		    }
+		}
 	    }
 	}
     }

@@ -1,10 +1,11 @@
 use smithay::{
     backend::input::{
 	AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-	KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, TouchEvent
+	KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, TouchEvent,
+	KeyState
     }, 
     input::{ 
-	keyboard::FilterResult, 
+	keyboard::{FilterResult,Keysym}, 
 	pointer::{AxisFrame, ButtonEvent, MotionEvent},
     },
     reexports::wayland_server::protocol::wl_surface::WlSurface, 
@@ -12,6 +13,8 @@ use smithay::{
 };
 
 use crate::state::Tessera; 
+use crate::params::ModKey;
+use crate::policy::Event as PolicyEvent;
 
 impl Tessera { 
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
@@ -19,14 +22,22 @@ impl Tessera {
 	    InputEvent::Keyboard {event, ..} => {
 		let serial = SERIAL_COUNTER.next_serial(); 
 		let time = Event::time(&event);
-		self.seat.get_keyboard().unwrap().input::<(), _>(
-		    self,
-		    event.key_code(), 
-		    event.state(), 
-		    serial,
-		    time, 
-		    |_, _, _| FilterResult::Forward, 
+		let pressed = event.state() == KeyState::Pressed;
+		let mod_key = self.params.mod_key;
+		let intercepted = self.seat.get_keyboard().unwrap().input::<Keysym, _>(
+		    self, event.key_code(), event.state(), serial, time, 
+		    |_, mods, handle| {
+			let held = match mod_key {ModKey::Alt => mods.alt, ModKey::Super =>mods.logo};
+			if pressed && held {
+			    FilterResult::Intercept(handle.modified_sym())
+			} else {
+			    FilterResult::Forward
+			}
+		    },
 		);
+		if let Some(keysym) = intercepted {
+		    self.dispatch(PolicyEvent::Key { keysym });
+		}
 	    }
 	    InputEvent::PointerMotion { .. } => {}
 	    InputEvent::PointerMotionAbsolute { event, .. } => {
