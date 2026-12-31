@@ -1,4 +1,6 @@
 use std::{ffi::OsString, sync::Arc};
+use std::collections::HashMap;
+use smithay::utils::SERIAL_COUNTER;
 use smithay::{  
     desktop::{PopupManager, Space, Window, WindowSurfaceType}, input::{Seat, SeatState}, reexports::{
 	calloop::{EventLoop, Interest, LoopSignal, Mode, PostAction, generic::Generic}, wayland_server::{
@@ -10,6 +12,10 @@ use smithay::{
 	compositor::{CompositorClientState, CompositorState}, fixes::FixesState, output::OutputManagerState, selection::data_device::DataDeviceState, shell::xdg::XdgShellState, shm::ShmState, socket::ListeningSocketSource, 
     },
 };
+
+use crate::policy::hardcoded::HardcodedPolicy;
+use crate::policy::{Command, Event, WindowId, Policy};
+use crate::params::Params;
 
 
 pub struct Tessera {
@@ -30,6 +36,11 @@ pub struct Tessera {
     pub popups: PopupManager, 
 
     pub seat: Seat<Self>,
+
+    pub windows: HashMap<WindowId, Window>,
+    pub next_window_id: u64, 
+    pub params: Params, 
+    pub policy: Box<dyn Policy>
 }
 
 impl Tessera {
@@ -77,6 +88,11 @@ impl Tessera {
 	// Get the loop signal, used to stop the event loop
 	let loop_signal = event_loop.get_signal();
 
+	let windows = HashMap::new();
+	let next_window_id = 0;
+	let params = Params::default();
+	let policy:Box<dyn Policy> = Box::new(HardcodedPolicy::default());
+
 	Self {
 	    start_time,
 	    socket_name,
@@ -90,7 +106,11 @@ impl Tessera {
 	    seat_state,
 	    data_device_state,
 	    popups,
-	    seat
+	    seat, 
+	    windows, 
+	    next_window_id, 
+	    params, 
+	    policy,
 	}
     }
     
@@ -138,6 +158,39 @@ impl Tessera {
 		.surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
 		.map(|(s, p)| (s, (p+location).to_f64()))
 	})
+    }
+
+    pub fn new_window_id(&mut self) -> WindowId {
+	self.next_window_id += 1;
+	WindowId(self.next_window_id)
+    }
+
+    pub fn dispatch(&mut self, event: Event) {
+	let cmds = self.policy.handle(&event, &self.params);
+	tracing::debug!(?event, ?cmds, "policy");
+	self.apply(cmds);
+    }
+
+    pub fn apply(&mut self, cmds:Vec<Command>) {
+	for cmd in cmds {
+	    match cmd {
+		Command::SetGeometry {id, geo} => {
+		    let Some(window) = self.windows.get(&id).cloned() else {continue};
+		    let toplevel = window.toplevel().unwrap();
+		    toplevel.with_pending_state(|s| s.size = Some(geo.size));
+		    if toplevel.is_initial_configure_sent() {
+			toplevel.send_pending_configure();
+		    }
+		    self.space.map_element(window, geo.loc, false);
+		}
+		Command::Focus{id} => {
+		    let Some(surface) = self.windows.get(&id)
+			.map(|w| w.toplevel().unwrap().wl_surface().clone()) else {continue};
+		    let keyboard = self.seat.get_keyboard().unwrap();
+		    keyboard.set_focus(self, Some(surface), SERIAL_COUNTER.next_serial());
+		}
+	    }
+	}
     }
 }
 

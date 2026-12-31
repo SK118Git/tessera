@@ -24,6 +24,7 @@ use smithay::{
 use crate::{
     Tessera,
     grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
+    policy::Event,
 };
 
 impl XdgShellHandler for Tessera {
@@ -33,7 +34,19 @@ impl XdgShellHandler for Tessera {
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let window = Window::new_wayland_window(surface);
-        self.space.map_element(window, (0, 0), false);
+	let id = self.new_window_id();
+	self.windows.insert(id, window);
+	self.dispatch(Event::WindowCreated { id });
+    }
+    
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+	let Some(id) = self.windows.iter()
+	    .find(|(_, w)| w.toplevel() == Some(&surface))
+	    .map(|(id, _)| *id) else {return};
+	if let Some(window) = self.windows.remove(&id) {
+	    self.space.unmap_elem(&window);
+	}
+	self.dispatch(Event::WindowClosed { id });
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {

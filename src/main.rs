@@ -1,11 +1,13 @@
 #![allow(irrefutable_let_patterns)]
 
 mod handlers;  
+mod policy;
 
 mod state;
 mod input;
 mod grabs; 
 mod winit; 
+mod params; 
 
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 pub use state::Tessera;

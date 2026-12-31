@@ -13,6 +13,7 @@ use smithay::{
 };
 
 use crate::Tessera;
+use crate::policy::Event;
 
 pub fn init_winit(
     event_loop: &mut EventLoop<Tessera>,
@@ -35,11 +36,17 @@ pub fn init_winit(
             serial_number: "Unknown".into(),
         },
     );
-    let _global = output.create_global::<Tessera>(&state.display_handle);
+
+        let _global = output.create_global::<Tessera>(&state.display_handle);
     output.change_current_state(Some(mode), Some(Transform::Flipped180), None, Some((0, 0).into()));
     output.set_preferred(mode);
 
     state.space.map_output(&output, (0, 0));
+    state.dispatch(Event::OutputResized {
+	area: Rectangle::new((0,0).into(), (mode.size.w, mode.size.h).into())
+    });
+
+
 
     let mut damage_tracker = OutputDamageTracker::from_output(&output);
 
@@ -55,6 +62,10 @@ pub fn init_winit(
                     None,
                     None,
                 );
+		state.dispatch(Event::OutputResized {
+		    area: Rectangle::new((0,0).into(), (size.w, size.h).into())
+		});
+
             }
             WinitEvent::Input(event) => state.process_input_event(event),
             WinitEvent::Redraw => {
